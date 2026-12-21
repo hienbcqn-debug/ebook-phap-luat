@@ -295,7 +295,7 @@
     .ft-results-wrap { padding: 14px; display: flex; flex-direction: column; gap: 12px; }
     .ft-result-card {
       border: 1px solid var(--card-border, #e2e8f0); border-radius: 10px;
-      background: var(--background, #f8fafc); overflow: hidden;
+      background: var(--background, #f8fafc); overflow: hidden; flex-shrink: 0;
     }
     .ft-result-head {
       padding: 10px 14px; background: var(--sidebar, #f8fafc);
@@ -334,13 +334,13 @@
       width: min(780px, 100vw);
       background: var(--card, #ffffff); color: var(--foreground, #0f172a);
       border-left: 1px solid var(--border, #dce3ec);
-      display: flex; flex-direction: column; max-height: 100vh; overflow: hidden;
+      display: flex; flex-direction: column; height: 100vh; max-height: 100vh; overflow: hidden;
       box-shadow: -8px 0 28px rgba(0, 0, 0, 0.24);
       transition: width 0.2s ease;
     }
     .drawer.wide { width: min(1080px, 98vw); }
     .drawer-tabs {
-      display: flex; gap: 6px; padding: 8px 18px;
+      display: flex; gap: 6px; padding: 8px 18px; flex-shrink: 0;
       border-bottom: 1px solid var(--border, #dce3ec); background: var(--sidebar, #f8fafc);
       flex-wrap: wrap;
     }
@@ -399,13 +399,17 @@
       box-shadow: 0 20px 50px rgba(0, 0, 0, 0.28);
     }
     .modal-head {
-      padding: 13px 18px; border-bottom: 1px solid var(--border, #dce3ec);
+      padding: 13px 18px; border-bottom: 1px solid var(--border, #dce3ec); flex-shrink: 0;
       display: flex; align-items: center; justify-content: space-between; gap: 10px;
       background: var(--sidebar, #f8fafc);
     }
-    .modal-body { padding: 16px 18px; overflow-y: auto; display: flex; flex-direction: column; gap: 13px; }
+    .modal-body {
+      padding: 16px 18px; flex: 1 1 auto; min-height: 0; overflow-y: auto;
+      display: flex; flex-direction: column; gap: 13px;
+    }
+    .modal-body > * { flex-shrink: 0; }
     .modal-foot {
-      padding: 12px 18px; border-top: 1px solid var(--border, #dce3ec);
+      padding: 12px 18px; border-top: 1px solid var(--border, #dce3ec); flex-shrink: 0;
       display: flex; justify-content: flex-end; gap: 8px; background: var(--sidebar, #f8fafc);
     }
 
@@ -434,6 +438,7 @@
       border-radius: 10px;
       background: var(--card, #ffffff);
       overflow: hidden;
+      flex-shrink: 0;
     }
     .diff-head {
       padding: 10px 13px;
@@ -446,7 +451,7 @@
       font-size: 13px; font-weight: 700; color: var(--primary, #1d4ed8);
       display: inline-flex; align-items: center; gap: 6px;
     }
-    .diff-table-wrap { overflow-x: auto; }
+    .diff-table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
     .diff-table {
       width: 100%; border-collapse: collapse; font-size: 12.5px; line-height: 1.5;
     }
@@ -460,6 +465,7 @@
     .diff-table td {
       padding: 8px 10px; vertical-align: top;
       border-bottom: 1px solid var(--card-border, #e2e8f0);
+      word-break: break-word; overflow-wrap: break-word;
     }
     .diff-table tr:last-child td { border-bottom: none; }
     .diff-table td.col-topic { font-weight: 600; color: var(--foreground, #0f172a); width: 24%; }
