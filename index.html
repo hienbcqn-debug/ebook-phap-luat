@@ -384,8 +384,17 @@
     .word-p.word-center { text-align: center; font-weight: 700; }
     .word-p.word-bold { font-weight: 700; }
     .word-p.focus-para {
-      background: rgba(250, 204, 21, 0.14);
-      border-radius: 3px;
+      background: rgba(250, 204, 21, 0.16);
+      border-left: 3px solid var(--primary, #1d4ed8);
+      padding: 8px 12px;
+      border-radius: 4px;
+    }
+    .reader-loc-bar {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 6px 10px; border-radius: 7px;
+      background: rgba(37, 99, 235, 0.08);
+      border: 1px solid rgba(37, 99, 235, 0.22);
+      font-size: 12px; color: var(--primary, #1d4ed8); font-weight: 600;
     }
     @media (max-width: 640px) {
       .word-sheet { padding: 16px 16px; font-size: 14.5px; text-align: left; }
@@ -4586,8 +4595,11 @@
       state.readerEditing = false;
       state.readerHitIdx = 0;
 
-      renderDrawer();
+      // Open overlay BEFORE rendering so reader scroll geometry is active (not display:none)
       document.getElementById('detailOverlay').classList.add('open');
+      renderDrawer();
+      const detailBodyEl = document.getElementById('detailBody');
+      if (detailBodyEl) detailBodyEl.scrollTop = 0;
     }
 
     function renderDrawer() {
@@ -4973,6 +4985,11 @@
             ${state.readerQuery ? '<button id="btnClearDocSearch" class="btn btn-sm" type="button" title="Xóa từ khóa">✕</button>' : ''}
           </div>
 
+          <div id="readerLocBar" class="reader-loc-bar" style="display:none;">
+            <span id="readerLocText" style="min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;"></span>
+            <button id="btnJumpClauseStart" class="btn btn-sm" type="button" style="flex-shrink:0; padding:2px 8px; font-size:11.5px;">↑ Đầu Điều này</button>
+          </div>
+
           <div id="readerContentBox" class="word-sheet ${state.readerSansFont ? 'font-sans' : ''}"></div>
         ` : `
           <div style="padding:32px 18px; text-align:center; border:1px dashed var(--border,#cbd5e1); border-radius:10px; background:var(--background,#f8fafc);">
@@ -5040,6 +5057,40 @@
 
       const readerBox = document.getElementById('readerContentBox');
       const hitCounter = document.getElementById('inDocHitCounter');
+      const locBar = document.getElementById('readerLocBar');
+      const locText = document.getElementById('readerLocText');
+      const btnJumpClauseStart = document.getElementById('btnJumpClauseStart');
+      const paraByIdx = new Map(paras.map(p => [p.idx, p]));
+      let activeClauseHeading = '';
+
+      const scrollReaderBoxTo = (el, offsetPx = 16, instant = false) => {
+        if (!el || !readerBox) return;
+        const boxRect = readerBox.getBoundingClientRect();
+        const elRect = el.getBoundingClientRect();
+        if (boxRect.height === 0) return;
+        const targetTop = Math.max(0, readerBox.scrollTop + (elRect.top - boxRect.top) - offsetPx);
+        readerBox.scrollTo({ top: targetTop, behavior: instant ? 'auto' : 'smooth' });
+      };
+
+      const updateLocBar = (paraIdx) => {
+        const pObj = paraByIdx.get(paraIdx);
+        if (pObj && pObj.heading && pObj.heading !== 'Nội dung văn bản') {
+          activeClauseHeading = pObj.heading;
+          locText.textContent = `📍 Đang xem: § ${pObj.heading}`;
+          locBar.style.display = 'flex';
+        } else {
+          activeClauseHeading = '';
+          locBar.style.display = 'none';
+        }
+      };
+
+      btnJumpClauseStart.addEventListener('click', () => {
+        if (!activeClauseHeading) return;
+        const firstOfClause = paras.find(p => p.heading === activeClauseHeading);
+        if (!firstOfClause) return;
+        const el = readerBox.querySelector(`[data-para-idx="${firstOfClause.idx}"]`);
+        if (el) scrollReaderBoxTo(el, 16, false);
+      });
 
       const formatWordParagraph = (p) => {
         const lines = p.text.split('\n');
@@ -5062,60 +5113,94 @@
         return `<p class="word-p ${p.idx === state.readerFocusPara ? 'focus-para' : ''}" data-para-idx="${p.idx}">${highlightVN(p.text, state.readerQuery)}</p>`;
       };
 
-      const paintReader = (shouldScroll = true) => {
+      const paintReader = (shouldScroll = true, instantScroll = false) => {
         readerBox.innerHTML = paras.map(formatWordParagraph).join('');
 
         const marks = Array.from(readerBox.querySelectorAll('mark.hl'));
+        const targetPara = state.readerFocusPara >= 0
+          ? readerBox.querySelector(`[data-para-idx="${state.readerFocusPara}"]`)
+          : null;
+
         if (marks.length) {
+          // If jumping to a specific clicked clause/paragraph, align readerHitIdx to its first match
+          let firstMarkInTarget = null;
+          if (targetPara) {
+            firstMarkInTarget = targetPara.querySelector('mark.hl');
+            if (firstMarkInTarget) {
+              const matchedIdx = marks.indexOf(firstMarkInTarget);
+              if (matchedIdx >= 0) state.readerHitIdx = matchedIdx;
+            }
+          }
+
           if (state.readerHitIdx >= marks.length) state.readerHitIdx = 0;
           if (state.readerHitIdx < 0) state.readerHitIdx = marks.length - 1;
           marks.forEach((m, i) => m.classList.toggle('current-hit', i === state.readerHitIdx));
           hitCounter.textContent = `${state.readerHitIdx + 1} / ${marks.length}`;
+
+          const activeMark = marks[state.readerHitIdx];
+          const activeParaEl = targetPara || (activeMark ? activeMark.closest('[data-para-idx]') : null);
+          if (activeParaEl) {
+            updateLocBar(parseInt(activeParaEl.getAttribute('data-para-idx'), 10));
+          } else {
+            updateLocBar(-1);
+          }
+
           if (shouldScroll) {
-            if (state.readerFocusPara >= 0) {
-              const targetPara = readerBox.querySelector(`[data-para-idx="${state.readerFocusPara}"]`);
+            requestAnimationFrame(() => {
               if (targetPara) {
-                targetPara.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                return;
+                const boxH = readerBox.clientHeight || 400;
+                if (firstMarkInTarget) {
+                  const deltaFromParaTop = firstMarkInTarget.getBoundingClientRect().top - targetPara.getBoundingClientRect().top;
+                  // Show start of the Điều if the match is near the top; otherwise scroll straight to the match
+                  if (deltaFromParaTop <= boxH * 0.65) {
+                    scrollReaderBoxTo(targetPara, 16, instantScroll);
+                  } else {
+                    scrollReaderBoxTo(firstMarkInTarget, Math.max(24, Math.round(boxH * 0.35)), instantScroll);
+                  }
+                } else {
+                  scrollReaderBoxTo(targetPara, 16, instantScroll);
+                }
+              } else if (activeMark) {
+                const boxH = readerBox.clientHeight || 400;
+                scrollReaderBoxTo(activeMark, Math.max(24, Math.round(boxH * 0.35)), instantScroll);
               }
-            }
-            marks[state.readerHitIdx].scrollIntoView({ behavior: 'smooth', block: 'center' });
+            });
           }
         } else {
           hitCounter.textContent = state.readerQuery.trim() ? '0 khớp' : '';
-          if (shouldScroll && state.readerFocusPara >= 0) {
-            const targetPara = readerBox.querySelector(`[data-para-idx="${state.readerFocusPara}"]`);
-            if (targetPara) targetPara.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          updateLocBar(targetPara ? state.readerFocusPara : -1);
+          if (shouldScroll && targetPara) {
+            requestAnimationFrame(() => scrollReaderBoxTo(targetPara, 16, instantScroll));
           }
         }
       };
 
-      paintReader(true);
+      paintReader(true, true);
 
       const inDocInput = document.getElementById('inDocSearchInput');
       inDocInput.addEventListener('input', () => {
         state.readerQuery = inDocInput.value;
         state.readerFocusPara = -1;
         state.readerHitIdx = 0;
-        paintReader(true);
+        paintReader(true, false);
       });
       inDocInput.addEventListener('keydown', (e) => {
         if (e.key === 'Enter') {
           e.preventDefault();
           state.readerFocusPara = -1;
           state.readerHitIdx += e.shiftKey ? -1 : 1;
-          paintReader(true);
+          paintReader(true, false);
         }
       });
       document.getElementById('btnPrevHit').addEventListener('click', () => {
         state.readerFocusPara = -1;
         state.readerHitIdx--;
-        paintReader(true);
+        paintReader(true, false);
       });
       document.getElementById('btnNextHit').addEventListener('click', () => {
         state.readerFocusPara = -1;
         state.readerHitIdx++;
-        paintReader(true);
+        paintReader(true, false);
       });
       const clearSearchBtn = document.getElementById('btnClearDocSearch');
       if (clearSearchBtn) {
