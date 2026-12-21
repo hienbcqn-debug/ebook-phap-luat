@@ -3769,6 +3769,38 @@
       return links;
     }
 
+    function getComparisonLinks(doc, baseCodes = []) {
+      const links = [];
+      if (doc.compareUrl && /^https?:\/\//i.test(doc.compareUrl)) {
+        links.push({ label: 'Mở bài so sánh đã gắn', url: doc.compareUrl, primary: true });
+      }
+      const pair = baseCodes.length
+        ? `so sánh điểm mới ${doc.code} và ${baseCodes[0]}`
+        : `điểm mới nổi bật ${doc.code}`;
+      const q = encodeURIComponent(pair);
+      links.push({
+        label: baseCodes.length ? `Tìm bài so sánh ${doc.code} vs ${baseCodes[0]}` : `Tìm điểm mới ${doc.code}`,
+        url: 'https://www.google.com/search?q=' + q,
+        primary: links.length === 0
+      });
+      links.push({
+        label: 'So sánh trên Thư viện Pháp luật',
+        url: 'https://www.google.com/search?q=' + encodeURIComponent('site:thuvienphapluat.vn ' + pair),
+        primary: false
+      });
+      return links;
+    }
+
+    let toastTimer = null;
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      if (!el) return;
+      el.textContent = msg || '';
+      el.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.remove('show'), 3200);
+    }
+
     function splitFullTextParagraphs(text) {
       const rawParas = (text || '').split(/\n{2,}|\r?\n(?=(?:CHƯƠNG|MỤC|PHẦN|Điều\s+\d+|Mục\s+\d+))/i);
       const result = [];
