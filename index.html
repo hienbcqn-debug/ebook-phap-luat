@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 64 64%22><rect width=%2264%22 height=%2264%22 rx=%2214%22 fill=%22%231d4ed8%22/><text x=%2250%25%22 y=%2256%25%22 dominant-baseline=%22middle%22 text-anchor=%22middle%22 fill=%22white%22 font-family=%22sans-serif%22 font-weight=%22800%22 font-size=%2228%22>KT</text></svg>" />
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
   <meta http-equiv="Pragma" content="no-cache" />
   <title>Ebook Pháp luật Kế toán – Kiểm toán – Chứng khoán – Thuế (Phiên bản 3.0 • 2026)</title>
@@ -3705,6 +3706,69 @@
       return out;
     }
 
+    function parseVNDate(str) {
+      if (!str) return 0;
+      const s = String(str).trim();
+      const m = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
+      if (m) return new Date(parseInt(m[3], 10), parseInt(m[2], 10) - 1, parseInt(m[1], 10)).getTime();
+      const iso = s.match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})$/);
+      if (iso) return new Date(parseInt(iso[1], 10), parseInt(iso[2], 10) - 1, parseInt(iso[3], 10)).getTime();
+      const y = s.match(/(\d{4})/);
+      return y ? new Date(parseInt(y[1], 10), 0, 1).getTime() : 0;
+    }
+
+    function getGroupName(gid) {
+      const g = TAXONOMY.find(x => x.id === gid);
+      return g ? g.name : ('Nhóm ' + (gid || ''));
+    }
+
+    function getSubgroupName(sid) {
+      for (const g of TAXONOMY) {
+        const s = g.subgroups.find(x => x.id === sid);
+        if (s) return s.name;
+      }
+      return sid || '';
+    }
+
+    function getStatusBadge(status) {
+      if (status === 'Còn hiệu lực') return '<span class="badge badge-active">● Còn hiệu lực</span>';
+      if (status === 'Sắp có hiệu lực') return '<span class="badge badge-upcoming">◷ Sắp hiệu lực</span>';
+      if (status === 'Hết hiệu lực một phần') return '<span class="badge badge-partial">◐ Hết HL một phần</span>';
+      if (status === 'Hết hiệu lực') return '<span class="badge badge-expired">✕ Hết hiệu lực</span>';
+      return '<span class="badge badge-type">' + escapeHtml(status || '') + '</span>';
+    }
+
+    function getPortalLinks(doc) {
+      const links = [];
+      const q = encodeURIComponent(doc.code || doc.title || '');
+      if (doc.url && /^https?:\/\//i.test(doc.url)) {
+        const isCongBao = doc.url.includes('congbao.chinhphu.vn');
+        const isChinhPhu = doc.url.includes('vanban.chinhphu.vn');
+        const label = isCongBao
+          ? 'Công báo Chính phủ (Bản chính thức)'
+          : isChinhPhu
+            ? 'Cổng TTĐT Chính phủ (Bản gốc)'
+            : 'Nguồn văn bản chính thức';
+        links.push({ label, url: doc.url, primary: true });
+      }
+      links.push({
+        label: 'Cổng TTĐT Chính phủ',
+        url: 'https://vanban.chinhphu.vn/he-thong-van-ban?keyword=' + q,
+        primary: links.length === 0
+      });
+      links.push({
+        label: 'CSDL Pháp luật Quốc gia',
+        url: 'https://vbpl.vn/TW/Pages/vbpq-timkiem.aspx?Keyword=' + q,
+        primary: false
+      });
+      links.push({
+        label: 'Thư viện Pháp luật',
+        url: 'https://thuvienphapluat.vn/page/tim-van-ban.aspx?keyword=' + q,
+        primary: false
+      });
+      return links;
+    }
+
     function splitFullTextParagraphs(text) {
       const rawParas = (text || '').split(/\n{2,}|\r?\n(?=(?:CHƯƠNG|MỤC|PHẦN|Điều\s+\d+|Mục\s+\d+))/i);
       const result = [];
@@ -4067,7 +4131,7 @@
               Tất cả (${allResults.length} VB)
             </button>
             ${Object.keys(groupCounts).sort().map(gKey => {
-              const gMeta = (typeof TAXONOMY !== 'undefined' && TAXONOMY[gKey]) ? TAXONOMY[gKey].name : ('Nhóm ' + gKey);
+              const gMeta = getGroupName(gKey);
               return `<button type="button" class="ft-group-chip ${state.ftGroupFilter === gKey ? 'active' : ''}" data-ft-group="${escapeHtml(gKey)}">${escapeHtml(gMeta)} (${groupCounts[gKey]})</button>`;
             }).join('')}
           </div>
@@ -4080,7 +4144,7 @@
           const matchBadge = qTrim
             ? `<span class="badge badge-new">${r.totalHits} vị trí khớp${r.matchMode === 'multi' ? ' (đa từ khóa)' : ''}</span>`
             : `<span class="badge badge-ft">📄 Sẵn sàng tra cứu</span>`;
-          const gLabel = (typeof TAXONOMY !== 'undefined' && TAXONOMY[d.group]) ? TAXONOMY[d.group].name : d.group;
+          const gLabel = getGroupName(d.group);
           return `
             <div class="ft-result-card">
               <div class="ft-result-head" data-open-reader="${escapeHtml(d.id)}" data-para="${r.matches[0] ? r.matches[0].paraIdx : 0}">
@@ -5060,7 +5124,15 @@
         }
         const navBtn = e.target.closest('[data-nav]');
         if (navBtn) {
-          state.navMode = navBtn.getAttribute('data-nav');
+          const nextNav = navBtn.getAttribute('data-nav');
+          state.navMode = nextNav;
+          if (state.searchMode === 'fulltext') {
+            if (nextNav === 'hasft') {
+              state.ftSearchAll = true;
+            } else {
+              state.searchMode = 'catalog';
+            }
+          }
           renderSidebar();
           renderMainList();
           closeMobileSidebar();
