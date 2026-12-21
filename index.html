@@ -4109,9 +4109,13 @@
       document.getElementById('btnScopeCurrentFolder').textContent = state.navMode === 'all' ? '📁 Chỉ trong mục đang chọn' : `📁 Chỉ trong: ${getCurrentHeading().slice(0, 32)}`;
 
       const searchInput = document.getElementById('searchInput');
-      searchInput.placeholder = isFTMode
-        ? 'Nhập từ khóa bất kỳ để tìm xuyên suốt TẤT CẢ văn bản (vd: chi phí được trừ, khấu hao + nguyên giá, lợi thế thương mại, 5 triệu đồng...)'
-        : 'Gõ từ khóa để tìm ngay trong TẤT CẢ 160 văn bản (số hiệu, tên VB, hoặc nội dung Điều/Khoản — hỗ trợ không dấu)...';
+      const curScopeName = getCurrentHeading();
+      const searchingAll = isFTMode ? state.ftSearchAll : (state.navMode === 'all');
+      searchInput.placeholder = searchingAll
+        ? (isFTMode
+            ? 'Nhập từ khóa để tìm trong TẤT CẢ văn bản (vd: chi phí được trừ, khấu hao + nguyên giá, lợi thế thương mại...)'
+            : 'Gõ từ khóa để tìm trong TẤT CẢ 160 văn bản (số hiệu, tên VB, hoặc nội dung Điều/Khoản — hỗ trợ không dấu)...')
+        : `Tìm từ khóa CHỈ TRONG mục "${curScopeName}" (số hiệu, tên VB hoặc nội dung Điều/Khoản)...`;
 
       const hasFilters = state.search || state.typeFilter !== 'all' || state.statusFilter !== 'all' || state.onlyNew || state.hideExpired || state.onlyFT;
       document.getElementById('btnResetFilters').style.display = hasFilters ? 'inline-flex' : 'none';
@@ -4225,15 +4229,19 @@
       ftView.style.display = 'none';
       const qCatalogTrim = state.search.trim();
       if (qCatalogTrim.length >= 2) {
-        const globalMatches = runFullTextClauseSearch(qCatalogTrim, { ignoreFolderScope: true });
+        const isAllScope = state.navMode === 'all';
+        const globalMatches = runFullTextClauseSearch(qCatalogTrim, { ignoreFolderScope: isAllScope });
         const globalHits = globalMatches.reduce((acc, r) => acc + r.totalHits, 0);
         if (globalMatches.length > 0) {
           const topPreviews = globalMatches.slice(0, 3);
+          const bannerScopeTitle = isAllScope
+            ? '🔎 Tìm trong nội dung toàn bộ Ebook:'
+            : `🔎 Tìm trong nội dung mục "${escapeHtml(heading)}":`;
           inlineBanner.style.display = 'flex';
           inlineBanner.innerHTML = `
             <div class="inline-ft-banner-head">
               <div style="font-size:13px;">
-                <strong>🔎 Tìm trong nội dung toàn bộ Ebook:</strong>
+                <strong>${bannerScopeTitle}</strong>
                 tìm thấy <strong>${globalHits.toLocaleString('vi-VN')} vị trí khớp</strong> trong <strong>${globalMatches.length} văn bản</strong> cho <code>${escapeHtml(qCatalogTrim)}</code>
               </div>
               <button type="button" id="btnJumpAllFTResults" class="btn btn-primary btn-sm">
@@ -5170,12 +5178,10 @@
         if (navBtn) {
           const nextNav = navBtn.getAttribute('data-nav');
           state.navMode = nextNav;
-          if (state.searchMode === 'fulltext') {
-            if (nextNav === 'hasft') {
-              state.ftSearchAll = true;
-            } else {
-              state.searchMode = 'catalog';
-            }
+          state.ftSearchAll = (nextNav === 'all' || nextNav === 'hasft');
+          state.ftGroupFilter = 'all';
+          if (state.searchMode === 'fulltext' && nextNav !== 'hasft' && !state.search.trim()) {
+            state.searchMode = 'catalog';
           }
           renderSidebar();
           renderMainList();
@@ -5186,6 +5192,7 @@
       document.querySelectorAll('.kpi-card').forEach(card => {
         card.addEventListener('click', () => {
           state.navMode = card.getAttribute('data-kpi');
+          state.ftSearchAll = (state.navMode === 'all' || state.navMode === 'hasft');
           if (state.navMode === 'hasft') state.searchMode = 'fulltext';
           renderSidebar();
           renderMainList();
@@ -5195,9 +5202,11 @@
       // Global Cross-Ebook Content Search helper (works from anywhere without picking a doc first)
       function openGlobalContentSearch() {
         closeDetail();
+        state.navMode = 'all';
         state.searchMode = 'fulltext';
         state.ftSearchAll = true;
         state.ftGroupFilter = 'all';
+        renderSidebar();
         renderMainList();
         const inp = document.getElementById('searchInput');
         inp.focus();
@@ -5218,6 +5227,7 @@
       });
       document.getElementById('tabFullTextMode').addEventListener('click', () => {
         state.searchMode = 'fulltext';
+        state.ftSearchAll = (state.navMode === 'all');
         state.ftGroupFilter = 'all';
         renderMainList();
         document.getElementById('searchInput').focus();
@@ -5239,7 +5249,7 @@
       document.getElementById('inlineGlobalFTBanner').addEventListener('click', (e) => {
         if (e.target.closest('#btnJumpAllFTResults')) {
           state.searchMode = 'fulltext';
-          state.ftSearchAll = true;
+          state.ftSearchAll = (state.navMode === 'all');
           state.ftGroupFilter = 'all';
           renderMainList();
           return;
