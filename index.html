@@ -3633,7 +3633,8 @@
         .replace(/[\u0300-\u036f]/g, '')
         .replace(/đ/g, 'd')
         .replace(/Đ/g, 'D')
-        .toLowerCase();
+        .toLowerCase()
+        .replace(/\s+/g, ' ');
     }
 
     function escapeHtml(str) {
@@ -3652,22 +3653,33 @@
       const hasExplicitSep = /[+;]/.test(cleaned);
       if (hasExplicitSep) {
         const terms = cleaned.split(/[+;]+/).map(t => normalizeVN(t).trim()).filter(Boolean);
-        return { raw: cleaned, qNorm, explicitMulti: terms.length > 1, terms };
+        return { raw: cleaned, qNorm, explicitMulti: terms.length > 1, terms: terms.length ? terms : [qNorm] };
       }
-      const words = qNorm.split(/\s+/).filter(w => w.length >= 2);
-      return { raw: cleaned, qNorm, explicitMulti: false, terms: words.length > 1 ? words : [qNorm] };
+      // Strictly keep the full phrase intact (never split a 2+ word Vietnamese phrase into single unrelated words)
+      return { raw: cleaned, qNorm, explicitMulti: false, terms: [qNorm] };
     }
 
     function highlightVN(text, query) {
       const parsed = parseSearchQuery(query);
       if (!parsed.qNorm) return escapeHtml(text);
 
+      // Build whitespace-collapsed normalized string mapped back to original char indices
       const normChars = [];
       const origStart = [];
       const origEnd = [];
       for (let i = 0; i < text.length; i++) {
         const ch = text[i];
-        const norm = normalizeVN(ch);
+        if (/\s/.test(ch)) {
+          if (normChars.length && normChars[normChars.length - 1] === ' ') {
+            origEnd[origEnd.length - 1] = i + 1;
+          } else {
+            normChars.push(' ');
+            origStart.push(i);
+            origEnd.push(i + 1);
+          }
+          continue;
+        }
+        const norm = ch.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase();
         for (let k = 0; k < norm.length; k++) {
           normChars.push(norm[k]);
           origStart.push(i);
@@ -3675,22 +3687,21 @@
         }
       }
       const normStr = normChars.join('');
-      const ranges = [];
 
-      const addTermRanges = (term) => {
-        if (!term) return;
+      // Strict AND check: for multi-term '+' queries, require ALL terms to exist in this block before highlighting
+      const termsToMatch = parsed.explicitMulti ? parsed.terms : [parsed.qNorm];
+      if (!termsToMatch.every(t => normStr.includes(t))) {
+        return escapeHtml(text);
+      }
+
+      const ranges = [];
+      for (const term of termsToMatch) {
+        if (!term) continue;
         let idx = 0;
         while ((idx = normStr.indexOf(term, idx)) !== -1) {
           ranges.push([origStart[idx], origEnd[idx + term.length - 1]]);
           idx += term.length;
         }
-      };
-
-      if (!parsed.explicitMulti) {
-        addTermRanges(parsed.qNorm);
-      }
-      if (!ranges.length && parsed.terms.length) {
-        for (const t of parsed.terms) addTermRanges(t);
       }
       if (!ranges.length) return escapeHtml(text);
 
@@ -3841,12 +3852,17 @@
       const list = state.docs.filter(doc => {
         if (!matchesScopeFilters(doc)) return false;
         if (qNorm) {
+          const parsedQ = parseSearchQuery(state.search);
+          const termsToCheck = parsedQ.explicitMulti ? parsedQ.terms : [parsedQ.qNorm];
           const metaHay = normalizeVN([
             doc.code, doc.title, doc.issuer, doc.type, doc.status, doc.summary,
             (doc.replaces || []).join(' '), (doc.amendedBy || []).join(' '),
             state.notes[doc.id] || ''
           ].join(' '));
-          if (!metaHay.includes(qNorm) && !getDocFullTextNorm(doc.id).includes(qNorm)) return false;
+          const ftHay = getDocFullTextNorm(doc.id);
+          const inMeta = termsToCheck.every(t => metaHay.includes(t));
+          const inFT = ftHay && termsToCheck.every(t => ftHay.includes(t));
+          if (!inMeta && !inFT) return false;
         }
         return true;
       });
@@ -3975,11 +3991,7 @@
         return out;
       };
 
-      let results = searchInDocs(parsed.explicitMulti);
-      // Smart multi-word fallback when exact phrase yields 0 results
-      if (!results.length && qNorm && !parsed.explicitMulti && parsed.terms.length > 1) {
-        results = searchInDocs(true);
-      }
+      const results = searchInDocs(parsed.explicitMulti);
 
       if (qNorm) {
         results.sort((a, b) => {
